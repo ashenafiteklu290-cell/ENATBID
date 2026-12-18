@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="am">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1a1a1a">
+<title>Sign in — enatbid</title>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;800&family=Noto+Sans+Ethiopic:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="logo" href="index.html">enat<b>bid</b></a>
+  <div class="right"><button class="lang" id="langBtn">EN</button></div>
+</div></header>
+
+<main class="auth">
+  <div class="tabs2">
+    <button id="tIn" class="on" data-t="signin"></button>
+    <button id="tUp" data-t="signup"></button>
+  </div>
+  <h1 id="h" data-t="welcome"></h1>
+  <p class="s" id="sub" data-t="wsub"></p>
+  <div id="upOnly" style="display:none">
+    <label for="name" data-t="name"></label><input id="name" autocomplete="name">
+    <label for="phone" data-t="phone"></label><input id="phone" type="tel" placeholder="09..." autocomplete="tel">
+  </div>
+  <label for="email" data-t="email"></label><input id="email" type="email" autocomplete="email">
+  <label for="pass" data-t="pass"></label><input id="pass" type="password" minlength="6" autocomplete="current-password">
+  <button class="btn full" id="go" data-t="signin"></button>
+  <div class="msg" id="msg" role="alert"></div>
+</main>
+
+<script type="module">
+import { auth, db, onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword, updateProfile, setDoc, doc, serverTimestamp, initLang, t } from "./app.js";
+let up = false;
+const $ = id => document.getElementById(id);
+const setMode = m => {
+  up = m;
+  $("tIn").classList.toggle("on", !m); $("tUp").classList.toggle("on", m);
+  $("upOnly").style.display = m ? "block" : "none";
+  $("h").dataset.t = m ? "signup" : "welcome";
+  $("sub").dataset.t = m ? "csub" : "wsub";
+  $("go").dataset.t = m ? "signup" : "signin";
+  initLang(); 
+};
+initLang();
+$("tIn").onclick = () => setMode(false);
+$("tUp").onclick = () => setMode(true);
+onAuthStateChanged(auth, u => { if (u) location.href = "home.html"; });
+$("go").onclick = async () => {
+  const msg = $("msg"); msg.className = "msg"; msg.textContent = "";
+  const email = $("email").value.trim(), pass = $("pass").value;
+  $("go").disabled = true;
+  try {
+    if (up) {
+      const name = $("name").value.trim(), phone = $("phone").value.trim();
+      const c = await createUserWithEmailAndPassword(auth, email, pass);
+      await updateProfile(c.user, { displayName: name });
+      await setDoc(doc(db, "users", c.user.uid), { name, phone, email, createdAt: serverTimestamp() });
+    } else {
+      await signInWithEmailAndPassword(auth, email, pass);
+    }
+    location.href = "home.html";
+  } catch (e) {
+    msg.className = "msg err"; msg.textContent = t("err");
+    $("go").disabled = false;
+  }
+};
+</script>
+</body>
+</html>

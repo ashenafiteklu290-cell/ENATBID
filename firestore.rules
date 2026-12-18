@@ -1,0 +1,31 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isAdmin() { return signedIn() && request.auth.token.admin == true; }
+
+    // Draws: everyone can read, only admin can write
+    match /draws/{id} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Users: own profile only
+    match /users/{uid} {
+      allow read, write: if signedIn() && request.auth.uid == uid;
+    }
+
+    // Bids: users see and create only their own. Amounts stay private so nobody can copy a unique number.
+    match /bids/{id} {
+      allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.amount is int
+        && request.resource.data.status == 'pending'
+        && get(/databases/$(database)/documents/draws/$(request.resource.data.drawId)).data.status == 'open'
+        && request.resource.data.amount >= get(/databases/$(database)/documents/draws/$(request.resource.data.drawId)).data.minBid
+        && request.resource.data.amount <= get(/databases/$(database)/documents/draws/$(request.resource.data.drawId)).data.maxBid;
+      allow update, delete: if isAdmin();
+    }
+  }
+}

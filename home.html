@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="am">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1a1a1a">
+<title>enatbid</title>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;800&family=Noto+Sans+Ethiopic:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="app">
+<header class="top"><div class="wrap">
+  <a class="logo" href="index.html">enat<b>bid</b></a>
+  <nav class="links" id="nav">
+    <button data-tab="home" class="on" data-t="home"></button>
+    <button data-tab="draws" data-t="draws"></button>
+    <button data-tab="bids" data-t="mybids"></button>
+    <button data-tab="profile" data-t="profile"></button>
+  </nav>
+  <div class="right"><button class="lang" id="langBtn">EN</button></div>
+</div></header>
+
+<main class="wrap">
+  <section class="panel on blk" id="p-home">
+    <h2 data-t="live"></h2><div class="grid" id="homeList"></div>
+  </section>
+  <section class="panel blk" id="p-draws">
+    <h2 data-t="draws"></h2><div class="grid" id="drawList"></div>
+  </section>
+  <section class="panel blk" id="p-bids">
+    <h2 data-t="mybids"></h2><div class="grid" id="bidList"></div>
+  </section>
+  <section class="panel blk" id="p-profile">
+    <h2 data-t="profile"></h2>
+    <div class="card" style="max-width:420px">
+      <div><span class="meta" data-t="name"></span><div id="pName"></div></div>
+      <div><span class="meta" data-t="email"></span><div id="pEmail"></div></div>
+      <div><span class="meta" data-t="phone"></span><div id="pPhone"></div></div>
+      <button class="btn ghost sm" id="out" data-t="signout"></button>
+    </div>
+  </section>
+</main>
+
+<div class="modal" id="modal"><div class="box">
+  <h3 id="mTitle"></h3>
+  <div class="meta" style="margin-top:6px"><span id="mFee"></span><span id="mRange"></span></div>
+  <label for="amt" data-t="amount"></label>
+  <input id="amt" type="number" inputmode="numeric" step="1">
+  <div class="msg" id="mMsg" role="alert"></div>
+  <button class="btn full" id="mGo" data-t="confirm"></button>
+  <button class="btn ghost full" id="mCancel" data-t="cancel"></button>
+</div></div>
+
+<script type="module">
+import { auth, db, onAuthStateChanged, signOut, collection, query, where, onSnapshot, addDoc, doc, getDoc, serverTimestamp,
+  initLang, t, title, birr, drawCard, watchOpenDraws } from "./app.js";
+const $ = id => document.getElementById(id);
+let user = null, draws = [], bids = [], cur = null;
+
+// ----- tabs (one page app) -----
+function tab(n){
+  document.querySelectorAll(".panel").forEach(p => p.classList.toggle("on", p.id === "p-" + n));
+  document.querySelectorAll("#nav button").forEach(b => b.classList.toggle("on", b.dataset.tab === n));
+  history.replaceState(null, "", "#" + n);
+}
+document.querySelectorAll("#nav button").forEach(b => b.onclick = () => tab(b.dataset.tab));
+const h = location.hash.slice(1); if (["home","draws","bids","profile"].includes(h)) tab(h);
+
+// ----- render -----
+const bidBtn = d => `<button class="btn sm" data-bid="${d.id}">${t("bid")}</button>`;
+function render(){
+  const list = draws.length ? draws.map(d => drawCard(d, bidBtn(d))).join("") : `<div class="empty" style="grid-column:1/-1">${t("nodraws")}</div>`;
+  $("homeList").innerHTML = list; $("drawList").innerHTML = list;
+  document.querySelectorAll("[data-bid]").forEach(b => b.onclick = () => openBid(b.dataset.bid));
+  $("bidList").innerHTML = bids.length ? bids.map(b => {
+    const win = b.status === "won";
+    return `<article class="card"><h3>${b.drawTitle || ""}</h3>
+      <div class="prize">${birr(b.amount)}</div>
+      <div class="meta"><span>${t("status")}</span><span class="badge ${win?"won":""}">${win?t("won"):t("pending")}</span></div></article>`;
+  }).join("") : `<div class="empty" style="grid-column:1/-1">${t("nobids")}</div>`;
+  if (user){
+    $("pName").textContent = user.displayName || "—";
+    $("pEmail").textContent = user.email;
+  }
+}
+
+// ----- bid modal -----
+function openBid(id){
+  cur = draws.find(d => d.id === id); if (!cur) return;
+  $("mTitle").textContent = title(cur);
+  $("mFee").textContent = t("fee") + ": " + birr(cur.fee);
+  $("mRange").textContent = t("range") + ": " + cur.minBid + "–" + cur.maxBid;
+  $("amt").value = ""; $("mMsg").textContent = ""; $("mGo").disabled = false;
+  $("modal").classList.add("on"); $("amt").focus();
+}
+$("mCancel").onclick = () => $("modal").classList.remove("on");
+$("mGo").onclick = async () => {
+  const n = Number($("amt").value), m = $("mMsg");
+  m.className = "msg err";
+  if (!Number.isInteger(n) || n < cur.minBid || n > cur.maxBid) { m.textContent = t("invalid"); return; }
+  $("mGo").disabled = true;
+  try {
+    // TODO: connect Telebirr / CBE Birr here and only continue after the fee is paid.
+    await addDoc(collection(db, "bids"), {
+      uid: user.uid, drawId: cur.id, drawTitle: title(cur), amount: n,
+      fee: cur.fee, feePaid: false, status: "pending", createdAt: serverTimestamp()
+    });
+    m.className = "msg ok"; m.textContent = t("placed");
+    setTimeout(() => $("modal").classList.remove("on"), 900);
+  } catch (e) { m.textContent = t("err"); $("mGo").disabled = false; }
+};
+
+// ----- auth + data -----
+onAuthStateChanged(auth, async u => {
+  if (!u) { location.href = "signin.html"; return; }
+  user = u;
+  const s = await getDoc(doc(db, "users", u.uid));
+  if (s.exists()) $("pPhone").textContent = s.data().phone || "—";
+  onSnapshot(query(collection(db, "bids"), where("uid", "==", u.uid)), s => {
+    bids = s.docs.map(x => ({ id: x.id, ...x.data() })); render();
+  });
+  render();
+});
+watchOpenDraws(d => { draws = d; render(); });
+$("out").onclick = async () => { await signOut(auth); location.href = "index.html"; };
+initLang(render);
+render();
+</script>
+</body>
+</html>

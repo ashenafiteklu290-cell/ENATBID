@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="am">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1a1a1a">
+<title>enatbid — Lowest Unique Bid Wins | ዝቅተኛ ልዩ ዋጋ ያሸንፋል</title>
+<meta name="description" content="Pay a small bid fee, pick your number. The lowest unique amount wins.">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;800&family=Noto+Sans+Ethiopic:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="logo" href="index.html">enat<b>bid</b></a>
+  <nav class="links">
+    <a href="index.html" class="on" data-t="home"></a>
+    <a href="home.html#draws" data-t="draws"></a>
+    <a href="home.html#bids" data-t="mybids"></a>
+    <a href="home.html#profile" data-t="profile"></a>
+  </nav>
+  <div class="right"><button class="lang" id="langBtn">EN</button><a class="btn sm" href="signin.html" data-t="signin"></a></div>
+</div></header>
+
+<main class="wrap">
+  <section class="hero">
+    <div>
+      <h1 data-t="hero1"></h1>
+      <p data-t="hero2"></p>
+      <a class="btn" href="signin.html" data-t="start"></a>
+      <a class="btn ghost" href="#live" data-t="seedraws" style="margin-left:8px"></a>
+    </div>
+    <div class="ladder">
+      <h3 data-t="ladder"></h3>
+      <div class="row dup"><span>120 ETB</span><small data-t="dup"></small></div>
+      <div class="row dup"><span>120 ETB</span><small data-t="dup"></small></div>
+      <div class="row"><span>121 ETB</span><small>2 bids</small></div>
+      <div class="row win"><span>123 ETB</span><small data-t="lowest"></small></div>
+      <div class="row"><span>124 ETB</span><small>1 bid</small></div>
+    </div>
+  </section>
+
+  <section class="blk">
+    <h2 data-t="how"></h2>
+    <div class="steps">
+      <div><b data-t="s1"></b><span data-t="s1d"></span></div>
+      <div><b data-t="s2"></b><span data-t="s2d"></span></div>
+      <div><b data-t="s3"></b><span data-t="s3d"></span></div>
+      <div><b data-t="s4"></b><span data-t="s4d"></span></div>
+    </div>
+  </section>
+
+  <section class="blk" id="live">
+    <h2 data-t="live"></h2>
+    <div class="grid" id="list"></div>
+  </section>
+</main>
+<footer><div class="wrap" data-t="foot"></div></footer>
+
+<script type="module">
+import { initLang, watchOpenDraws, drawCard, t } from "./app.js";
+let draws = [];
+const render = () => {
+  const el = document.getElementById("list");
+  el.innerHTML = draws.length
+    ? draws.map(d => drawCard(d, `<a class="btn sm" href="home.html#draws">${t("bid")}</a>`)).join("")
+    : `<div class="empty" style="grid-column:1/-1">${t("nodraws")}</div>`;
+};
+initLang(render);
+watchOpenDraws(d => { draws = d; render(); });
+render();
+</script>
+</body>
+</html>
