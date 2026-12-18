@@ -1,21 +1,32 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function signedIn() { return request.auth != null; }
-    function isAdmin() { return signedIn() && request.auth.token.admin == true; }
 
-    // Draws: everyone can read, only admin can write
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    // Admin list: managed only from the Firebase console
+    match /admins/{uid} {
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow write: if false;
+    }
+
+    // Draws: everyone can read, only admins can write
     match /draws/{id} {
       allow read: if true;
       allow write: if isAdmin();
     }
 
-    // Users: own profile only
+    // Users: own profile, admins can read all
     match /users/{uid} {
-      allow read, write: if signedIn() && request.auth.uid == uid;
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow write: if signedIn() && request.auth.uid == uid;
     }
 
-    // Bids: users see and create only their own. Amounts stay private so nobody can copy a unique number.
+    // Bids: users see and create only their own (amounts stay private).
+    // Bids are refused after the draw's end time.
     match /bids/{id} {
       allow read: if isAdmin() || (signedIn() && resource.data.uid == request.auth.uid);
       allow create: if signedIn()
@@ -23,6 +34,7 @@ service cloud.firestore {
         && request.resource.data.amount is int
         && request.resource.data.status == 'pending'
         && get(/databases/$(database)/documents/draws/$(request.resource.data.drawId)).data.status == 'open'
+        && request.time.toMillis() < get(/databases/$(database)/documents/draws/$(request.resource.data.drawId)).data.endsAt
         && request.resource.data.amount >= get(/databases/$(database)/documents/draws/$(request.resource.data.drawId)).data.minBid
         && request.resource.data.amount <= get(/databases/$(database)/documents/draws/$(request.resource.data.drawId)).data.maxBid;
       allow update, delete: if isAdmin();

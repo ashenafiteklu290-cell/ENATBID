@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#1a1a1a">
+<title>Admin — enatbid</title>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;800&family=Noto+Sans+Ethiopic:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body class="admin">
+<header class="top"><div class="wrap">
+  <a class="logo" href="index.html">enat<b>bid</b> admin</a>
+  <div class="right"><a class="btn ghost sm" href="home.html">Site</a><button class="btn ghost sm" id="out">Sign out</button></div>
+</div></header>
+
+<main class="wrap" id="main" style="display:none">
+  <section class="blk">
+    <h2>Publish a new draw</h2>
+    <div class="card">
+      <div class="frm">
+        <div><label for="tEn">Title (English)</label><input id="tEn" placeholder="iPhone 15 Pro"></div>
+        <div><label for="tAm">Title (Amharic)</label><input id="tAm" placeholder="አይፎን 15 ፕሮ"></div>
+        <div><label for="icon">Icon (emoji)</label><input id="icon" value="🎁" maxlength="4"></div>
+        <div><label for="prize">Prize value (ETB)</label><input id="prize" type="number" min="0"></div>
+        <div><label for="fee">Bid fee (ETB)</label><input id="fee" type="number" min="0"></div>
+        <div><label for="minB">Min bid (ETB)</label><input id="minB" type="number" min="1" value="1"></div>
+        <div><label for="maxB">Max bid (ETB)</label><input id="maxB" type="number" min="1" value="1000"></div>
+        <div><label for="ends">Bid ends at</label><input id="ends" type="datetime-local"></div>
+      </div>
+      <div class="acts" style="margin-top:14px">
+        <button class="btn" id="pub">Publish draw</button>
+        <button class="btn ghost sm" data-add="1">+1 hour</button>
+        <button class="btn ghost sm" data-add="24">+1 day</button>
+        <button class="btn ghost sm" data-add="168">+7 days</button>
+      </div>
+      <div class="msg" id="msg" role="alert"></div>
+    </div>
+  </section>
+
+  <section class="blk">
+    <h2>All draws</h2>
+    <div class="grid" id="list"></div>
+  </section>
+</main>
+
+<script type="module">
+import { auth, db, onAuthStateChanged, signOut, collection, addDoc, getDoc, doc, updateDoc, deleteDoc, writeBatch, onSnapshot, timeLeft, birr } from "./app.js";
+const $ = id => document.getElementById(id);
+let draws = [], bids = [];
+
+// ----- only admins can stay on this page -----
+onAuthStateChanged(auth, async u => {
+  if (!u) { location.href = "signin.html"; return; }
+  const a = await getDoc(doc(db, "admins", u.uid));
+  if (!a.exists()) { location.href = "home.html"; return; }
+  $("main").style.display = "block";
+  onSnapshot(collection(db, "draws"), s => { draws = s.docs.map(x => ({ id: x.id, ...x.data() })); render(); });
+  onSnapshot(collection(db, "bids"), s => { bids = s.docs.map(x => ({ id: x.id, ...x.data() })); render(); });
+});
+$("out").onclick = async () => { await signOut(auth); location.href = "index.html"; };
+
+// ----- lowest unique bid -----
+function pickWinner(list){
+  const count = {};
+  list.forEach(b => count[b.amount] = (count[b.amount] || 0) + 1);
+  const uniq = list.filter(b => count[b.amount] === 1).sort((a, b) => a.amount - b.amount);
+  return uniq[0] || null;
+}
+
+// ----- publish -----
+const pad = n => String(n).padStart(2, "0");
+function setEnds(ms){
+  const d = new Date(ms);
+  $("ends").value = `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+document.querySelectorAll("[data-add]").forEach(b => b.onclick = () => setEnds(Date.now() + Number(b.dataset.add) * 3600000));
+setEnds(Date.now() + 24 * 3600000);
+
+$("pub").onclick = async () => {
+  const m = $("msg"); m.className = "msg err";
+  const d = {
+    titleEn: $("tEn").value.trim(), titleAm: $("tAm").value.trim(), icon: $("icon").value.trim() || "🎁",
+    prize: Number($("prize").value), fee: Number($("fee").value),
+    minBid: Number($("minB").value), maxBid: Number($("maxB").value),
+    endsAt: new Date($("ends").value).getTime(), status: "open", createdAt: Date.now()
+  };
+  if (!d.titleEn && !d.titleAm) { m.textContent = "Enter a title."; return; }
+  if (!(d.prize >= 0) || !(d.fee >= 0)) { m.textContent = "Enter prize and fee."; return; }
+  if (!(d.minBid >= 1) || d.maxBid < d.minBid) { m.textContent = "Check the min and max bid."; return; }
+  if (!(d.endsAt > Date.now())) { m.textContent = "End time must be in the future."; return; }
+  $("pub").disabled = true;
+  try {
+    await addDoc(collection(db, "draws"), d);
+    m.className = "msg ok"; m.textContent = "Published.";
+    ["tEn","tAm","prize","fee"].forEach(i => $(i).value = "");
+  } catch (e) { m.textContent = "Could not publish: " + e.message; }
+  $("pub").disabled = false;
+};
+
+// ----- list + actions -----
+function render(){
+  const sorted = [...draws].sort((a, b) => b.endsAt - a.endsAt);
+  $("list").innerHTML = sorted.length ? sorted.map(d => {
+    const bs = bids.filter(b => b.drawId === d.id);
+    const open = d.status === "open";
+    const expired = open && d.endsAt <= Date.now();
+    const lead = open ? pickWinner(bs) : null;
+    return `<article class="card">
+      <div class="ico">${d.icon || "🎁"}</div>
+      <h3>${d.titleEn || ""}<br><small style="color:var(--mut)">${d.titleAm || ""}</small></h3>
+      <div class="meta"><span>Prize</span><b>${birr(d.prize)}</b></div>
+      <div class="meta"><span>Fee</span><b>${birr(d.fee)}</b></div>
+      <div class="meta"><span>Bids</span><b>${bs.length}</b></div>
+      <div class="meta"><span>Status</span><span class="badge ${open ? "open" : ""}">${open ? (expired ? "ended, waiting for you" : "open") : "closed"}</span></div>
+      ${open ? `<div class="meta"><span>Time left</span><b data-end="${d.endsAt}">${timeLeft(d.endsAt)}</b></div>
+                <div class="meta"><span>Current winner</span><b>${lead ? birr(lead.amount) : "none yet"}</b></div>` :
+               `<div class="meta"><span>Winning bid</span><b>${d.winnerAmount != null ? birr(d.winnerAmount) : "no winner"}</b></div>`}
+      <div class="acts">
+        ${open ? `<button class="btn sm" data-close="${d.id}">Close &amp; pick winner</button>` : ""}
+        <button class="btn red sm" data-del="${d.id}">Delete</button>
+      </div></article>`;
+  }).join("") : `<div class="empty" style="grid-column:1/-1">No draws yet.</div>`;
+  document.querySelectorAll("[data-close]").forEach(b => b.onclick = () => closeDraw(b.dataset.close, b));
+  document.querySelectorAll("[data-del]").forEach(b => b.onclick = () => delDraw(b.dataset.del));
+}
+
+async function closeDraw(id, btn){
+  const d = draws.find(x => x.id === id); if (!d) return;
+  const bs = bids.filter(b => b.drawId === id);
+  const w = pickWinner(bs);
+  if (!confirm(w ? `Close this draw? Winning bid: ${w.amount} ETB.` : "Close this draw? There is no unique bid, so nobody wins.")) return;
+  btn.disabled = true;
+  try {
+    const ops = bs.map(b => [doc(db, "bids", b.id), { status: w && b.id === w.id ? "won" : "lost" }]);
+    ops.push([doc(db, "draws", id), { status: "closed", winnerAmount: w ? w.amount : null, winnerUid: w ? w.uid : null, closedAt: Date.now() }]);
+    for (let i = 0; i < ops.length; i += 400) {
+      const batch = writeBatch(db);
+      ops.slice(i, i + 400).forEach(([ref, data]) => batch.update(ref, data));
+      await batch.commit();
+    }
+  } catch (e) { alert("Could not close: " + e.message); btn.disabled = false; }
+}
+async function delDraw(id){
+  if (!confirm("Delete this draw?")) return;
+  try { await deleteDoc(doc(db, "draws", id)); } catch (e) { alert(e.message); }
+}
+</script>
+</body>
+</html>

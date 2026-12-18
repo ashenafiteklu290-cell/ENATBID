@@ -76,7 +76,7 @@ function render(){
     const win = b.status === "won";
     return `<article class="card"><h3>${b.drawTitle || ""}</h3>
       <div class="prize">${birr(b.amount)}</div>
-      <div class="meta"><span>${t("status")}</span><span class="badge ${win?"won":""}">${win?t("won"):t("pending")}</span></div></article>`;
+      <div class="meta"><span>${t("status")}</span><span class="badge ${win?"won":""}">${win?t("won"):b.status==="lost"?t("lost"):t("pending")}</span></div></article>`;
   }).join("") : `<div class="empty" style="grid-column:1/-1">${t("nobids")}</div>`;
   if (user){
     $("pName").textContent = user.displayName || "—";
